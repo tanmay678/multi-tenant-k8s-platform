@@ -1,0 +1,17 @@
+# Local 3-node Kubernetes cluster for the platform.
+# The default CNI is disabled so Calico can be installed: Calico enforces
+# NetworkPolicies, which is what keeps tenants isolated from each other.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: platform
+networking:
+  disableDefaultCNI: true
+  podSubnet: 192.168.0.0/16
+nodes:
+  - role: control-plane
+  - role: worker
+    labels:
+      node-pool: tenants
+  - role: worker
+    labels:
+      node-pool: tenants

@@ -1,0 +1,18 @@
+# Default and maximum sizes for any container in the tenant namespace,
+# so a pod without resource settings still counts against the quota.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: tenant-limits
+spec:
+  limits:
+    - type: Container
+      default:
+        cpu: 200m
+        memory: 128Mi
+      defaultRequest:
+        cpu: 50m
+        memory: 64Mi
+      max:
+        cpu: "1"
+        memory: 512Mi

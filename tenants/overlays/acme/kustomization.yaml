@@ -1,0 +1,54 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Tenant: Acme Corp | Tier: gold (largest quota, 2-6 replicas)
+namespace: tenant-acme
+
+resources:
+  - namespace.yaml
+  - ../../base
+
+labels:
+  - pairs:
+      tenant: acme
+      tier: gold
+    includeSelectors: false
+
+patches:
+  - target:
+      kind: Deployment
+      name: podinfo
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/env
+        value:
+          - name: PODINFO_UI_MESSAGE
+            value: "Acme Corp (gold tier)"
+          - name: PODINFO_UI_COLOR
+            value: "#1f6f43"
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: podinfo
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 2
+      - op: replace
+        path: /spec/maxReplicas
+        value: 6
+  - target:
+      kind: ResourceQuota
+      name: tenant-quota
+    patch: |-
+      - op: replace
+        path: /spec/hard
+        value:
+          requests.cpu: "1"
+          requests.memory: 1Gi
+          limits.cpu: "2"
+          limits.memory: 2Gi
+          pods: "10"
+          services: "3"
+          services.loadbalancers: "0"
+          services.nodeports: "0"
+          persistentvolumeclaims: "0"

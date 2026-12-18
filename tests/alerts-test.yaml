@@ -1,0 +1,59 @@
+# Unit tests for the alert rules, run in CI with:
+#   promtool test rules tests/alerts-test.yaml
+# CI first extracts the rule groups from the PrometheusRule into tests/rules.generated.yaml
+rule_files:
+  - rules.generated.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # globex: 100 good + 20 failing requests per minute (about 16.7% errors)
+  # acme:   100 good requests per minute, no errors
+  - interval: 1m
+    input_series:
+      - series: 'http_request_duration_seconds_count{namespace="tenant-globex", status="200"}'
+        values: '0+100x90'
+      - series: 'http_request_duration_seconds_count{namespace="tenant-globex", status="500"}'
+        values: '0+20x90'
+      - series: 'http_request_duration_seconds_count{namespace="tenant-acme", status="200"}'
+        values: '0+100x90'
+      - series: 'http_request_duration_seconds_count{namespace="tenant-acme", status="500"}'
+        values: '0+0x90'
+
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: TenantHighErrorRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: tenant-globex
+            exp_annotations:
+              summary: "tenant-globex error rate above 5%"
+              description: "Current 5m error ratio: 16.67%"
+              runbook: "docs/drills/02-error-spike.md"
+
+      - eval_time: 80m
+        alertname: TenantErrorBudgetFastBurn
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: tenant-globex
+            exp_annotations:
+              summary: "tenant-globex is burning its 99.5% SLO error budget fast"
+              description: "Error ratio is above 7.2% over both 1h and 5m windows."
+              runbook: "docs/drills/02-error-spike.md"
+
+  # A healthy tenant must not trigger any error alert.
+  - interval: 1m
+    input_series:
+      - series: 'http_request_duration_seconds_count{namespace="tenant-acme", status="200"}'
+        values: '0+100x90'
+      - series: 'http_request_duration_seconds_count{namespace="tenant-acme", status="500"}'
+        values: '0+0x90'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: TenantHighErrorRate
+        exp_alerts: []
+      - eval_time: 80m
+        alertname: TenantErrorBudgetFastBurn
+        exp_alerts: []

@@ -1,0 +1,17 @@
+# Hard ceiling on what one tenant can consume. A noisy tenant hits this
+# limit instead of starving the other tenants on the same nodes.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: tenant-quota
+spec:
+  hard:
+    requests.cpu: "500m"
+    requests.memory: 512Mi
+    limits.cpu: "1"
+    limits.memory: 1Gi
+    pods: "6"
+    services: "3"
+    services.loadbalancers: "0"
+    services.nodeports: "0"
+    persistentvolumeclaims: "0"

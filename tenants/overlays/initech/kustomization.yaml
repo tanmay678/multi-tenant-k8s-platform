@@ -1,0 +1,58 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Tenant: Initech | Tier: bronze (smallest quota, 1-2 replicas)
+namespace: tenant-initech
+
+resources:
+  - namespace.yaml
+  - ../../base
+
+# FAILURE DRILL 3 (noisy neighbour): uncomment the two lines below,
+# commit and push. Argo CD deploys a CPU- and memory-hungry version of
+# this tenant. Watch the quota and limits contain it while Acme and
+# Globex keep serving normally. See docs/drills/03-noisy-neighbour.md
+# components:
+#   - ../../components/noisy-neighbour
+
+labels:
+  - pairs:
+      tenant: initech
+      tier: bronze
+    includeSelectors: false
+
+patches:
+  - target:
+      kind: Deployment
+      name: podinfo
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/env
+        value:
+          - name: PODINFO_UI_MESSAGE
+            value: "Initech (bronze tier)"
+          - name: PODINFO_UI_COLOR
+            value: "#8a5a1f"
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: podinfo
+    patch: |-
+      - op: replace
+        path: /spec/maxReplicas
+        value: 2
+  - target:
+      kind: ResourceQuota
+      name: tenant-quota
+    patch: |-
+      - op: replace
+        path: /spec/hard
+        value:
+          requests.cpu: 250m
+          requests.memory: 256Mi
+          limits.cpu: 500m
+          limits.memory: 512Mi
+          pods: "4"
+          services: "2"
+          services.loadbalancers: "0"
+          services.nodeports: "0"
+          persistentvolumeclaims: "0"

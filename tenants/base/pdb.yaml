@@ -1,0 +1,10 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: podinfo
+spec:
+  # Keeps at least one pod serving while nodes are drained or upgraded.
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: podinfo

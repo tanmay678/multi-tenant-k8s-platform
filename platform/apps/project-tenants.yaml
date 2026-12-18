@@ -1,0 +1,23 @@
+# Guardrail for tenant apps: they may only deploy into tenant-* namespaces
+# and may only create Namespaces at cluster level. A mistake in one
+# tenant's folder cannot touch the platform or cluster-wide resources.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: tenants
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  description: Tenant workloads
+  sourceRepos:
+    - https://github.com/tanmay678/multi-tenant-k8s-platform.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: "tenant-*"
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: "*"
+      kind: "*"

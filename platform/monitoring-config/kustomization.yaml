@@ -1,0 +1,17 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: monitoring
+
+resources:
+  - tenant-alerts.yaml
+
+# Grafana's sidecar loads any ConfigMap labelled grafana_dashboard=1.
+configMapGenerator:
+  - name: tenant-overview-dashboard
+    files:
+      - dashboards/tenant-overview.json
+    options:
+      disableNameSuffixHash: true
+      labels:
+        grafana_dashboard: "1"

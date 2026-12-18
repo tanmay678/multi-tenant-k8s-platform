@@ -1,0 +1,7 @@
+rendered/
+*.log
+.DS_Store
+.idea/
+.vscode/
+kubeconfig*
+tests/rules.generated.yaml

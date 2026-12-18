@@ -1,0 +1,112 @@
+# Service level objective (SLO) per tenant: 99.5% of requests succeed.
+# Error budget = 0.5%. The burn-rate alert fires when a tenant is using
+# that budget 14.4x faster than allowed (budget gone in ~2 days), checked
+# over both a long (1h) and short (5m) window to avoid false alarms.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: tenant-slo-and-alerts
+  labels:
+    app.kubernetes.io/part-of: multi-tenant-platform
+spec:
+  groups:
+    - name: tenant-slo.recording
+      interval: 30s
+      rules:
+        - record: tenant:http_requests:rate5m
+          expr: sum by (namespace) (rate(http_request_duration_seconds_count{namespace=~"tenant-.*"}[5m]))
+        - record: tenant:http_errors:ratio_rate5m
+          expr: |
+            sum by (namespace) (rate(http_request_duration_seconds_count{namespace=~"tenant-.*", status=~"5.."}[5m]))
+            /
+            sum by (namespace) (rate(http_request_duration_seconds_count{namespace=~"tenant-.*"}[5m]))
+        - record: tenant:http_errors:ratio_rate1h
+          expr: |
+            sum by (namespace) (rate(http_request_duration_seconds_count{namespace=~"tenant-.*", status=~"5.."}[1h]))
+            /
+            sum by (namespace) (rate(http_request_duration_seconds_count{namespace=~"tenant-.*"}[1h]))
+        - record: tenant:http_latency_seconds:p95_5m
+          expr: histogram_quantile(0.95, sum by (namespace, le) (rate(http_request_duration_seconds_bucket{namespace=~"tenant-.*"}[5m])))
+
+    - name: tenant-alerts
+      rules:
+        - alert: TenantErrorBudgetFastBurn
+          expr: |
+            tenant:http_errors:ratio_rate1h > (14.4 * 0.005)
+            and
+            tenant:http_errors:ratio_rate5m > (14.4 * 0.005)
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.namespace }} is burning its 99.5% SLO error budget fast"
+            description: "Error ratio is above 7.2% over both 1h and 5m windows."
+            runbook: "docs/drills/02-error-spike.md"
+
+        - alert: TenantHighErrorRate
+          expr: tenant:http_errors:ratio_rate5m > 0.05
+          for: 2m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.namespace }} error rate above 5%"
+            description: "Current 5m error ratio: {{ $value | humanizePercentage }}"
+            runbook: "docs/drills/02-error-spike.md"
+
+        - alert: TenantHighLatencyP95
+          expr: tenant:http_latency_seconds:p95_5m > 0.5
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.namespace }} p95 latency above 500 ms"
+            description: "p95 latency is {{ $value | humanizeDuration }}"
+
+        - alert: TenantPodCrashLooping
+          expr: increase(kube_pod_container_status_restarts_total{namespace=~"tenant-.*"}[10m]) > 2
+          labels:
+            severity: warning
+          annotations:
+            summary: "Pod {{ $labels.pod }} in {{ $labels.namespace }} keeps restarting"
+            runbook: "docs/drills/01-pod-crash.md"
+
+        - alert: TenantDeploymentUnavailable
+          expr: kube_deployment_status_replicas_unavailable{namespace=~"tenant-.*"} > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.deployment }} has unavailable replicas"
+            runbook: "docs/drills/04-bad-deploy.md"
+
+        - alert: TenantRolloutStuck
+          expr: kube_deployment_status_condition{namespace=~"tenant-.*", condition="Progressing", status="false"} == 1
+          labels:
+            severity: warning
+          annotations:
+            summary: "Rollout of {{ $labels.namespace }}/{{ $labels.deployment }} is stuck"
+            description: "The new version has not become ready within the progress deadline."
+            runbook: "docs/drills/04-bad-deploy.md"
+
+        - alert: TenantNearCpuQuota
+          expr: |
+            sum by (namespace) (kube_resourcequota{namespace=~"tenant-.*", resource="limits.cpu", type="used"})
+            /
+            sum by (namespace) (kube_resourcequota{namespace=~"tenant-.*", resource="limits.cpu", type="hard"})
+            > 0.8
+          for: 5m
+          labels:
+            severity: info
+          annotations:
+            summary: "{{ $labels.namespace }} is using over 80% of its CPU quota"
+            description: "Consider moving this tenant to a higher tier."
+
+        - alert: TenantContainerOOMKilled
+          expr: |
+            max by (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{namespace=~"tenant-.*", reason="OOMKilled"}) == 1
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.pod }} was killed for using too much memory"
+            runbook: "docs/drills/03-noisy-neighbour.md"

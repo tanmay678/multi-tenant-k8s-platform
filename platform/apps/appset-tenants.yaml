@@ -1,0 +1,44 @@
+# One Argo CD Application per folder in tenants/overlays/.
+# Onboarding a new tenant = copy a folder, rename it, open a pull request.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: tenants
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: https://github.com/tanmay678/multi-tenant-k8s-platform.git
+        revision: HEAD
+        directories:
+          - path: tenants/overlays/*
+  template:
+    metadata:
+      name: "tenant-{{.path.basename}}"
+      labels:
+        tenant: "{{.path.basename}}"
+    spec:
+      project: tenants
+      source:
+        repoURL: https://github.com/tanmay678/multi-tenant-k8s-platform.git
+        targetRevision: HEAD
+        path: "{{.path.path}}"
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "tenant-{{.path.basename}}"
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - SkipDryRunOnMissingResource=true
+        retry:
+          limit: 5
+          backoff:
+            duration: 10s
+            factor: 2
+            maxDuration: 3m

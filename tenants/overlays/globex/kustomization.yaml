@@ -1,0 +1,28 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Tenant: Globex | Tier: silver (base quota, 1-4 replicas)
+namespace: tenant-globex
+
+resources:
+  - namespace.yaml
+  - ../../base
+
+labels:
+  - pairs:
+      tenant: globex
+      tier: silver
+    includeSelectors: false
+
+patches:
+  - target:
+      kind: Deployment
+      name: podinfo
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/env
+        value:
+          - name: PODINFO_UI_MESSAGE
+            value: "Globex (silver tier)"
+          - name: PODINFO_UI_COLOR
+            value: "#34577c"

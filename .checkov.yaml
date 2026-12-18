@@ -1,0 +1,7 @@
+# Checkov settings used by CI.
+# CKV_K8S_43 (image digest): the image is pinned to an exact version tag
+# (podinfo:6.7.1). Pinning by digest is the next hardening step and is
+# listed under "Next improvements" in the README.
+skip-check:
+  - CKV_K8S_43
+compact: true

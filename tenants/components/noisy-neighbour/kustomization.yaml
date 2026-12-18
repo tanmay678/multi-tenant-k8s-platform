@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+# Turns a tenant into a "noisy neighbour": podinfo burns a full CPU core
+# and loads 300 MB into memory. Used only for failure drill 3.
+patches:
+  - target:
+      kind: Deployment
+      name: podinfo
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/command/-
+        value: --stress-cpu=1
+      - op: add
+        path: /spec/template/spec/containers/0/command/-
+        value: --stress-memory=300
