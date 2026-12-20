@@ -36,8 +36,8 @@ git revert HEAD && git push
 
 | Item | Result |
 |---|---|
-| Acme p95 before / during | ___ ms / ___ ms |
-| Globex p95 before / during | ___ ms / ___ ms |
-| Initech CPU used vs limit | |
-| Alerts fired | |
-| What would have happened without quotas and limits? | |
+| Acme p95 before / during | 4.75 ms / 4.75 ms (unchanged) |
+| Globex p95 before / during | 4.75 ms / 4.75 ms (unchanged) |
+| Initech CPU used vs limit | New pod OOMKilled at start (300 MB against a 128 Mi limit) and went into CrashLoopBackOff after 6 restarts in 5 min. The old pod kept serving because maxUnavailable: 0 never removed it, and the rollout stopped at its 2-minute progress deadline. |
+| Alerts fired | TenantContainerOOMKilled, TenantPodCrashLooping, TenantRolloutStuck (tenant-initech only) |
+| What would have happened without quotas and limits? | The pod could have used memory and CPU until the node was under pressure, slowing or evicting Acme and Globex pods on the same node. Limits kept the damage inside Initech. |
