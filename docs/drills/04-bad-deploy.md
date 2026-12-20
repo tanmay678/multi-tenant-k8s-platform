@@ -35,7 +35,7 @@ Argo CD syncs the revert and the broken pods disappear. Don't use `kubectl rollo
 
 | Item | Result |
 |---|---|
-| Failed requests during the bad release | ___ |
-| Time to detect (alert) | ___ min |
-| Time to roll back after `git push` | ___ min |
-| How would a canary release have helped? | |
+| Failed requests during the bad release | None. Error ratio stayed at 0%; every old pod kept serving because maxUnavailable: 0 never removed them |
+| Time to detect (alert) | About 4-5 min: up to 3 min for Argo CD to sync, plus the 2-minute progress deadline. All 3 tenant apps went Degraded and TenantRolloutStuck fired. |
+| Time to roll back after `git push` | Under 1 min (git revert pushed at 18:50:09; broken pods already gone when checked) |
+| How would a canary release have helped? | A canary (for example Argo Rollouts) would send the new version to one tenant or a small share of traffic first and stop automatically on failure, instead of rolling it out to all three tenants at once. |
