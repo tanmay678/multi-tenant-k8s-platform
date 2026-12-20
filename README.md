@@ -1,130 +1,88 @@
-# Multi-Tenant Kubernetes Platform with GitOps
-
-A production-style Kubernetes platform that hosts several client companies ("tenants") on one shared cluster, keeps them isolated from each other, deploys every change from Git with Argo CD, and watches each tenant against a 99.5% availability target.
-
-It runs entirely on a laptop with [kind](https://kind.sigs.k8s.io/), so it costs nothing to run.
+# Multi-tenant Kubernetes platform
 
 ![CI](https://github.com/tanmay678/multi-tenant-k8s-platform/actions/workflows/ci.yaml/badge.svg)
 
-## What it shows
+I built this to learn how SaaS companies run many customers on one shared Kubernetes cluster without those customers affecting each other.
 
-| Area | What is built |
-|---|---|
-| **GitOps** | Argo CD "app of apps". One `ApplicationSet` creates an app for every folder in `tenants/overlays/`, so onboarding a tenant is a pull request. Self-heal reverts any manual change made with `kubectl`. |
-| **Tenant isolation** | A namespace per tenant with default-deny NetworkPolicies (enforced by Calico), ResourceQuotas, LimitRanges and Pod Security Admission set to `restricted`. An Argo CD `AppProject` stops tenant apps from deploying anywhere except `tenant-*` namespaces. |
-| **Tiers** | Gold, silver and bronze tenants get different quotas and autoscaling limits, all from one Kustomize base. |
-| **Reliability** | Horizontal Pod Autoscaler, PodDisruptionBudgets, zero-downtime rolling updates (`maxUnavailable: 0`), liveness and readiness probes, pods spread across nodes. |
-| **Observability** | Prometheus, Grafana and Alertmanager (kube-prometheus-stack). SLO recording rules, a multi-window error-budget burn alert and seven more tenant alerts. Alert rules are unit-tested with `promtool` in CI. A Grafana dashboard with availability, traffic, errors, p95 latency, scaling, and CPU and memory against quota for each tenant. |
-| **Security** | Containers run as non-root with a read-only filesystem and all Linux capabilities dropped. CI runs Checkov and Trivy on the rendered manifests; Checkov passes all 268 checks it runs. |
-| **Failure drills** | Scripts and runbooks for a pod crash, an error spike, a noisy neighbour and a bad deploy, each with a postmortem. |
+There are three fake client companies (Acme, Globex and Initech), each on a different plan. They share one cluster, but each one gets its own namespace, its own CPU and memory limits, and network rules that stop it from talking to the others. Nothing is deployed by hand: I push to this repo and Argo CD makes the cluster match it. Prometheus and Grafana watch each tenant against a 99.5% availability target.
 
-## Architecture
+It all runs locally on [kind](https://kind.sigs.k8s.io/) inside an Ubuntu VM, so it costs nothing.
 
-```mermaid
-flowchart LR
-    dev[Engineer] -->|pull request| gh[GitHub repo]
-    gh -->|CI: lint, schema check, Trivy, Checkov| ci[GitHub Actions]
-    gh -->|watches main| argo[Argo CD]
+![Argo CD with every app synced and healthy](docs/images/argocd.png)
 
-    subgraph cluster[kind cluster: 1 control plane + 2 workers, Calico CNI]
-        argo --> appset[ApplicationSet: tenants]
-        argo --> mon[kube-prometheus-stack]
-        appset --> a[tenant-acme<br/>gold]
-        appset --> g[tenant-globex<br/>silver]
-        appset --> i[tenant-initech<br/>bronze]
-        mon -->|scrapes /metrics| a
-        mon -->|scrapes /metrics| g
-        mon -->|scrapes /metrics| i
-        a -. blocked by NetworkPolicy .- g
-        g -. blocked by NetworkPolicy .- i
-    end
+## What's in it
 
-    mon --> graf[Grafana dashboard]
-    mon --> am[Alertmanager]
-```
+- **GitOps with Argo CD.** One "root" app points at `platform/apps/`, and an ApplicationSet creates one app per folder in `tenants/overlays/`. Adding a tenant means copying a folder and opening a pull request. If someone changes something with `kubectl`, Argo CD puts it back.
+- **Tenant isolation.** Each namespace starts with a deny-all NetworkPolicy (Calico enforces it), then allows only same-namespace traffic, DNS and Prometheus scraping. Every tenant also has a ResourceQuota, a LimitRange, and Pod Security set to `restricted`. An Argo CD AppProject stops tenant apps from deploying outside `tenant-*` namespaces.
+- **Plans.** Gold, silver and bronze tenants get different quotas and autoscaling limits from one shared Kustomize base.
+- **Reliability.** Autoscaling, PodDisruptionBudgets, rolling updates that never drop below current capacity (`maxUnavailable: 0`), and health probes.
+- **Monitoring.** kube-prometheus-stack with my own SLO rules, an error-budget burn-rate alert plus seven other tenant alerts, and a per-tenant Grafana dashboard. The alert rules have unit tests that run in CI with `promtool`.
+- **CI.** Every push is linted, every tenant is rendered and checked against Kubernetes schemas, and the output is scanned with Checkov and Trivy.
 
-Each tenant namespace contains the same building blocks:
+## How I tested it
 
-```
-tenant-<name>/
-├── Deployment (podinfo, hardened)      ├── ResourceQuota + LimitRange
-├── Service                             ├── 4 NetworkPolicies (default deny)
-├── HorizontalPodAutoscaler             ├── ServiceMonitor (metrics)
-└── PodDisruptionBudget                 └── Namespace with Pod Security "restricted"
-```
+Instead of just saying it's isolated and reliable, I broke it on purpose four times and wrote down what happened. The full notes are in [`docs/drills/`](docs/drills/).
 
-## Repository layout
+| Test | What I did | What happened |
+|---|---|---|
+| Isolation | Tried to reach each tenant from the others | 4/4 passed: same-tenant traffic allowed, cross-tenant traffic blocked |
+| Pod crash | Killed one of Acme's pods | Back up in under 5 seconds with 0 failed requests, because the second pod kept serving |
+| Error spike | Made Globex return HTTP 500s | Warning alert after about 3 minutes, critical SLO alert after about 5, and only for Globex |
+| Noisy neighbour | Pushed a version of Initech that grabs 300 MB of memory against a 128 Mi limit | It kept getting OOM-killed, the old pod kept serving, and Acme and Globex latency stayed under 5 ms |
+| Bad deploy | Pushed an image tag that doesn't exist to all three tenants | No downtime: the broken pods never replaced the working ones. `git revert` fixed everything in under a minute |
 
-```
-cluster/kind-config.yaml            local 3-node cluster definition
-platform/root-app.yaml              the only manifest applied by hand
-platform/apps/                      Argo CD project, ApplicationSet, monitoring apps
-platform/monitoring-config/         SLO rules, alerts, Grafana dashboard
-tenants/base/                       everything a tenant gets
-tenants/overlays/<tenant>/          per-tenant namespace, tier, quota, scaling
-tenants/components/noisy-neighbour  optional patch used in failure drill 3
-scripts/                            up, down, isolation test, load, drills
-docs/                               drills, postmortems, concepts explained
-.github/workflows/ci.yaml           CI pipeline
-tests/alerts-test.yaml              unit tests for the alert rules
-```
+![Grafana during the error spike drill](docs/images/drill2-error-spike.png)
 
-## Prerequisites
+![Alertmanager showing the SLO alerts for Globex only](docs/images/drill2-alerts.png)
 
-- A laptop with **16 GB RAM** recommended (8 GB works if you close other apps).
-- **Windows:** WSL2 with Ubuntu, plus Docker Desktop with WSL integration turned on. **Mac or Linux:** Docker.
-- `kind`, `kubectl` and `make`. On Ubuntu or WSL2:
+![All three tenants degraded during the bad deploy, while the old pods kept serving](docs/images/drill4-bad-deploy.png)
+
+## Problems I ran into
+
+These taught me more than the parts that worked first time.
+
+- **Pod metrics were missing from Grafana.** Request rates showed up, but restarts, running pods and quotas were empty. I followed it back from Grafana to Prometheus and found Prometheus had no kube-state-metrics target at all. The ServiceMonitor was looking for the label `app.kubernetes.io/instance=kps`, but Argo CD had overwritten it with `monitoring`, because it uses that same label to track what it manages. I switched Argo CD to annotation-based tracking and added it to `scripts/up.sh`.
+- **CI broke on the Trivy step.** The `aquasecurity/trivy-action` tag I used had been removed after the action's tags were hijacked in a supply-chain attack in March 2026. I moved to the release published after the incident. Next step: pin actions to commit SHAs so a moved tag can never change what runs.
+- **The dashboard showed "No data" when nothing was failing.** Zero errors meant Prometheus had no error series to divide, so availability came out blank instead of 100%. Fixed with an `or vector(0)` fallback.
+- **The error-traffic generator silently didn't start.** It used the same pod names as the normal-traffic generator, so Kubernetes rejected it. I gave the two kinds of traffic different names.
+
+## Run it yourself
+
+You need Docker, `kind`, `kubectl` and `make`. I used an Ubuntu 24.04 VM with 4 CPUs and 8 GB of RAM.
+
+Argo CD deploys from GitHub, so fork the repo first and keep it public. If your username isn't `tanmay678`, update the URLs:
 
 ```bash
-sudo apt-get update && sudo apt-get install -y make curl
-# kubectl
-curl -LO "https://dl.k8s.io/release/$(curl -Ls https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
-sudo install kubectl /usr/local/bin/ && rm kubectl
-# kind
-curl -Lo kind https://kind.sigs.k8s.io/dl/v0.25.0/kind-linux-amd64
-sudo install kind /usr/local/bin/ && rm kind
+grep -rl tanmay678 platform | xargs sed -i 's/tanmay678/<your-username>/g'
 ```
 
-## Run it
-
-> Argo CD deploys from **your** GitHub copy of this repo, so push it to GitHub first and keep the repo public. If your GitHub username is not `tanmay678`, run `grep -rl tanmay678 platform | xargs sed -i 's/tanmay678/<your-username>/g'` and push.
+Then:
 
 ```bash
-make up                 # cluster + Calico + metrics-server + Argo CD + everything from Git (5-10 min)
-make status             # all Argo CD apps should be Synced and Healthy
-make test-isolation     # proves tenants cannot reach each other
+make up               # cluster, Calico, metrics-server, Argo CD, then everything else from Git (5-10 min)
+make status           # every app should be Synced and Healthy
+make test-isolation   # proves tenants can't reach each other
 ```
 
-Open the tools (each command keeps running; use a new terminal for each):
+Open the UIs, each in its own terminal:
 
 ```bash
-make argocd             # https://localhost:8080   user admin, password printed by make up
-make grafana            # http://localhost:3000    user admin, password platform-demo
-make tenant T=acme      # http://localhost:9898    the tenant's app
+make argocd           # https://localhost:8080  (admin, password printed by make up)
+make grafana          # http://localhost:3000   (admin / platform-demo)
+make alertmanager     # http://localhost:9093
 ```
 
-In Grafana, open **Dashboards → Multi-Tenant Platform – Tenant Overview**. Start some traffic so the graphs move:
+Send some traffic so the graphs have something to show:
 
 ```bash
-make load T=acme W=4    # traffic for acme (4 workers)
-make load T=globex      # traffic for globex
-make stop-load T=acme   # stop it
+make load T=acme W=4
+make load T=globex
+make stop-load T=acme
 ```
 
-When you're done: `make down` deletes everything.
+`make down` deletes the cluster.
 
-## Failure drills
-
-| # | Drill | How | What to observe |
-|---|---|---|---|
-| 1 | Pod crash | `make drill-crash T=acme` | Restart count goes up, pod is ready again in seconds, other replica keeps serving |
-| 2 | Error spike | `make load-errors T=globex` | Error ratio panel jumps, `TenantHighErrorRate` then `TenantErrorBudgetFastBurn` fire |
-| 3 | Noisy neighbour | Enable the component in `tenants/overlays/initech/kustomization.yaml` and push | Initech is CPU-throttled and OOM-killed inside its limits; Acme and Globex latency stays flat |
-| 4 | Bad deploy | Change the image tag to one that doesn't exist and push | New pod fails to pull, old pods keep serving (`maxUnavailable: 0`), fix with `git revert` |
-
-Runbooks and postmortems are in [`docs/drills/`](docs/drills/).
-
-## Onboard a new tenant
+### Adding a tenant
 
 ```bash
 cp -r tenants/overlays/globex tenants/overlays/umbrella
@@ -132,38 +90,38 @@ sed -i 's/globex/umbrella/g; s/Globex/Umbrella/g' tenants/overlays/umbrella/*.ya
 git add . && git commit -m "Onboard tenant umbrella" && git push
 ```
 
-Argo CD notices the new folder and creates `tenant-umbrella` with its own isolation, quota, monitoring and alerts. Nothing is run by hand.
+Argo CD picks up the new folder and creates the namespace with its own limits, network rules and monitoring.
 
-## Design decisions
+## Repo layout
 
-- **Kustomize, not Helm, for tenants.** Tenants differ only in a few values, so one base plus small overlays keeps every difference visible in a pull request.
-- **No `replicas` in the Deployment.** The autoscaler owns the replica count; putting it in Git would make Argo CD and the autoscaler undo each other's changes.
-- **Default-deny networking.** Each tenant starts with no network access, and only same-namespace traffic, DNS and Prometheus scraping are allowed back.
-- **Multi-window burn-rate alert.** Alerting on a 1-hour and a 5-minute window together catches real incidents fast without paging on short blips.
-- **kind with Calico.** It runs free on a laptop, and Calico enforces NetworkPolicies, so the isolation is actually tested.
+```
+cluster/kind-config.yaml            3-node kind cluster
+platform/root-app.yaml              the one thing applied by hand
+platform/apps/                      Argo CD project, ApplicationSet, monitoring apps
+platform/monitoring-config/         SLO rules, alerts, Grafana dashboard
+tenants/base/                       what every tenant gets
+tenants/overlays/<tenant>/          per-tenant namespace, plan, quota, scaling
+tenants/components/noisy-neighbour  patch used in the noisy-neighbour drill
+scripts/                            up, down, isolation test, load, drills
+docs/drills/                        drill runbooks and results
+tests/alerts-test.yaml              alert rule unit tests
+```
 
-## Moving to AWS (EKS)
+## Why I made some choices
 
-The same Git repo works on Amazon EKS: create the cluster (for example with the `terraform-aws-modules/eks` module), install Argo CD and apply `platform/root-app.yaml`. On EKS, the VPC CNI's network policy support replaces Calico. **Cost warning:** an EKS control plane costs about USD 0.10 per hour even when idle, so create it for a demo and delete it the same day.
+- **Kustomize instead of Helm for tenants.** Tenants only differ in a few values, and with overlays every difference is visible in the pull request.
+- **No `replicas` in the Deployment.** The autoscaler owns that number. If Git set it too, Argo CD and the autoscaler would keep undoing each other.
+- **Two-window burn-rate alert.** Checking a 1-hour and a 5-minute window together fires quickly for real incidents but ignores short blips.
+- **Calico on kind.** It enforces NetworkPolicies, so the isolation test is testing something real.
 
-## Next improvements
+## What I'd do next
 
-- Pin images by digest and let Renovate keep them up to date
-- Send Alertmanager notifications to Slack or email
-- Add Kyverno policies that block unsigned images and missing labels
-- Per-tenant Grafana access with folders and teams
+- Pin images and GitHub Actions to digests, with Renovate keeping them updated
+- Send alerts to Slack or email
+- Canary releases with Argo Rollouts, so a bad version only reaches one tenant
+- Kyverno policies to block unsigned images
+- Run the same setup on EKS (the control plane costs about USD 0.10 an hour, so only for a demo)
 
-## Screenshots
+## About the app
 
-Add yours to `docs/images/` after running the platform:
-- Argo CD with all apps Synced and Healthy
-- Grafana tenant dashboard during a drill
-- `make test-isolation` output
-
-## What the app is
-
-Each tenant runs [podinfo](https://github.com/stefanprodan/podinfo), a small open-source web app made for testing Kubernetes platforms. It exposes Prometheus metrics and has built-in endpoints to simulate errors, delays, crashes and CPU or memory stress, which is what the drills use.
-
-## License
-
-MIT
+Each tenant runs [podinfo](https://github.com/stefanprodan/podinfo), a small open-source app made for testing Kubernetes setups. It exposes Prometheus metrics and has endpoints for faking errors, crashes and CPU or memory load, which is what the drills use.
