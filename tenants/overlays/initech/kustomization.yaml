@@ -12,8 +12,8 @@ resources:
 # commit and push. Argo CD deploys a CPU- and memory-hungry version of
 # this tenant. Watch the quota and limits contain it while Acme and
 # Globex keep serving normally. See docs/drills/03-noisy-neighbour.md
-# components:
-#   - ../../components/noisy-neighbour
+components:
+  - ../../components/noisy-neighbour
 
 labels:
   - pairs:
