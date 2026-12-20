@@ -41,7 +41,7 @@ spec:
               app: podinfo
       containers:
         - name: podinfo
-          image: ghcr.io/stefanprodan/podinfo:6.7.1
+          image: ghcr.io/stefanprodan/podinfo:9.9.9-broken
           imagePullPolicy: Always
           command:
             - ./podinfo
