@@ -40,6 +40,13 @@ step "4/6 Installing Argo CD $ARGOCD_VERSION"
 kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -n argocd --server-side --force-conflicts \
   -f "https://raw.githubusercontent.com/argoproj/argo-cd/$ARGOCD_VERSION/manifests/install.yaml"
+# Track resources with an annotation instead of the app.kubernetes.io/instance
+# label. Otherwise Argo CD overwrites the label Helm charts use to connect
+# ServiceMonitors to Services, and Prometheus silently loses kube-state-metrics.
+kubectl -n argocd patch configmap argocd-cm --type merge \
+  -p '{"data":{"application.resourceTrackingMethod":"annotation"}}'
+kubectl -n argocd rollout restart statefulset/argocd-application-controller
+kubectl -n argocd rollout status statefulset/argocd-application-controller --timeout=300s
 kubectl -n argocd rollout status deployment/argocd-server --timeout=300s
 kubectl -n argocd rollout status deployment/argocd-applicationset-controller --timeout=300s
 
