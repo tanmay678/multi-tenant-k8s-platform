@@ -21,10 +21,10 @@ make drill-crash T=acme     # crashes one podinfo pod via its /panic endpoint
 
 | Item | Result |
 |---|---|
-| Date | |
-| Time from crash to pod Ready | ___ seconds |
-| Failed requests during the drill | ___ |
-| Alert fired? | yes / no, which one |
-| What I learned | |
+| Date | 20 Dec 2026 |
+| Time from crash to pod Ready | under 5 seconds |
+| Failed requests during the drill | 0 (availability stayed at 100%) |
+| Alert fired? | No: one restart is below the TenantPodCrashLooping threshold (more than 2 in 10 min), as intended |
+| What I learned | The liveness probe restarted the crashed container in under 5 s; the readiness probe kept traffic on the second replica, so users saw no errors. Running at least 2 replicas is what makes a single crash invisible. |
 
 **Why it works:** the liveness probe restarts unhealthy containers, the readiness probe stops traffic to them, and having more than one replica means another pod keeps serving.

@@ -10,13 +10,15 @@ TENANT=${1:?usage: load.sh <tenant> [path] [workers]}
 REQ_PATH=${2:-/}
 WORKERS=${3:-2}
 NS="tenant-$TENANT"
+# Error traffic gets its own pod names so it can run alongside normal traffic.
+KIND=$([[ $REQ_PATH == /status/* ]] && echo err || echo ok)
 
 for i in $(seq 1 "$WORKERS"); do
 cat <<EOF | kubectl apply -f -
 apiVersion: v1
 kind: Pod
 metadata:
-  name: loadgen-$i
+  name: loadgen-$KIND-$i
   namespace: $NS
   labels:
     role: loadgen
