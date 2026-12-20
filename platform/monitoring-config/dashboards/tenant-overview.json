@@ -97,7 +97,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "1 - (sum(rate(http_request_duration_seconds_count{namespace=~\"$tenant\",status=~\"5..\"}[1h])) / sum(rate(http_request_duration_seconds_count{namespace=~\"$tenant\"}[1h])))"
+          "expr": "1 - (((sum(rate(http_request_duration_seconds_count{namespace=~\"$tenant\",status=~\"5..\"}[1h]))) or vector(0)) / sum(rate(http_request_duration_seconds_count{namespace=~\"$tenant\"}[1h])))"
         }
       ]
     },
@@ -358,7 +358,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (namespace) (rate(http_request_duration_seconds_count{namespace=~\"$tenant\",status=~\"5..\"}[5m])) / sum by (namespace) (rate(http_request_duration_seconds_count{namespace=~\"$tenant\"}[5m]))",
+          "expr": "((sum by (namespace) (rate(http_request_duration_seconds_count{namespace=~\"$tenant\",status=~\"5..\"}[5m]))) or (sum by (namespace) (rate(http_request_duration_seconds_count{namespace=~\"$tenant\"}[5m])) * 0)) / sum by (namespace) (rate(http_request_duration_seconds_count{namespace=~\"$tenant\"}[5m]))",
           "legendFormat": "{{namespace}}"
         },
         {
