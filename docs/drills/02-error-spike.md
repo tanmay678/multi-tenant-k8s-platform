@@ -30,8 +30,8 @@ Stop it afterwards with `make stop-load T=globex`.
 
 | Item | Result |
 |---|---|
-| Time from first error to `TenantHighErrorRate` | ___ min |
-| Time to `TenantErrorBudgetFastBurn` | ___ min |
-| Peak error ratio | ___ % |
-| Other tenants affected? | |
-| What I'd change | |
+| Time from first error to `TenantHighErrorRate` | about 3 min (17:46:36 IST) |
+| Time to `TenantErrorBudgetFastBurn` | about 5 min (17:48:36 IST) |
+| Peak error ratio | 100% (lowest 1h availability: 91.6%) |
+| Other tenants affected? | No. Acme and Initech stayed at 0% errors and raised no alerts |
+| What I'd change | Route the critical alert to email or Slack through Alertmanager. Also seen: CPUThrottlingHigh on the load generators, which shows container CPU limits being enforced |
