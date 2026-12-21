@@ -1,0 +1,54 @@
+# Runs after every Argo CD sync: asks the Ollama server to download the model.
+# Pulling is idempotent, so re-running it when the model already exists is quick.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ollama-pull-model
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 10
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app: ollama-pull-model
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: pull
+          image: ollama/ollama:0.5.7
+          imagePullPolicy: Always
+          command: ["ollama", "pull", "qwen2.5-coder:1.5b"]
+          env:
+            - name: OLLAMA_HOST
+              value: http://ollama:11434
+            - name: HOME
+              value: /tmp
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi

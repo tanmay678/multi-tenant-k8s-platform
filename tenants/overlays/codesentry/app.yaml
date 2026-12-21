@@ -1,0 +1,108 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: codesentry
+  labels:
+    app: codesentry
+spec:
+  # One replica on purpose: SQLite allows a single writer and the data volume
+  # is ReadWriteOnce. Moving to PostgreSQL would allow scaling out.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: codesentry
+  template:
+    metadata:
+      labels:
+        app: codesentry
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: codesentry
+          image: ghcr.io/tanmay678/codesentry-ai:v1.0.0
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: LLM_BASE_URL
+              value: http://ollama:11434
+            - name: LLM_MODEL
+              value: qwen2.5-coder:1.5b
+            - name: LLM_TIMEOUT_SECONDS
+              value: "300"
+            - name: DB_PATH
+              value: /data/codereview.db
+          # Spring Boot starts slowly; the startup probe gives it up to 3 minutes
+          # before the liveness probe is allowed to restart it.
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 384Mi
+            limits:
+              cpu: "1"
+              memory: 768Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+            # JWT signing key, read by Spring Boot as a config tree. The Secret is
+            # created by scripts/up.sh and never stored in Git.
+            - name: jwt-secret
+              mountPath: /etc/codesentry/secrets
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: codesentry-data
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: jwt-secret
+          secret:
+            secretName: codesentry-jwt
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: codesentry
+  labels:
+    app: codesentry
+spec:
+  selector:
+    app: codesentry
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

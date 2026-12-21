@@ -46,6 +46,14 @@ These taught me more than the parts that worked first time.
 - **The dashboard showed "No data" when nothing was failing.** Zero errors meant Prometheus had no error series to divide, so availability came out blank instead of 100%. Fixed with an `or vector(0)` fallback.
 - **The error-traffic generator silently didn't start.** It used the same pod names as the normal-traffic generator, so Kubernetes rejected it. I gave the two kinds of traffic different names.
 
+## A real app on the platform: CodeSentry AI
+
+The three demo tenants run a test app. To check the platform works for something real, I added [CodeSentry AI](https://github.com/tanmay678/codesentry-ai), my AI code-review service, as a fourth tenant in `tenants/overlays/codesentry`. It runs a Spring Boot app plus its own private LLM (Ollama), and gets the same guardrails as everyone else: deny-all networking, a quota, limits and Pod Security "restricted". The only extra network rule lets Ollama download its model over HTTPS.
+
+A few things it needed that the demo tenants didn't: persistent volumes (SQLite and the model files), a startup probe for the slow Java start, a PostSync Job that pulls the model, and a JWT secret that `scripts/up.sh` creates in the cluster so it never touches Git. It has its own Grafana dashboard and alerts.
+
+It needs more memory than the demo tenants (about 1.9 GB requested, 3.8 GB limit), so give the VM at least 10 GB of RAM, or scale the demo tenants down while you use it.
+
 ## Run it yourself
 
 You need Docker, `kind`, `kubectl` and `make`. I used an Ubuntu 24.04 VM with 4 CPUs and 8 GB of RAM.
@@ -101,6 +109,7 @@ platform/apps/                      Argo CD project, ApplicationSet, monitoring 
 platform/monitoring-config/         SLO rules, alerts, Grafana dashboard
 tenants/base/                       what every tenant gets
 tenants/overlays/<tenant>/          per-tenant namespace, plan, quota, scaling
+tenants/overlays/codesentry/        the CodeSentry AI app and its LLM
 tenants/components/noisy-neighbour  patch used in the noisy-neighbour drill
 scripts/                            up, down, isolation test, load, drills
 docs/drills/                        drill runbooks and results

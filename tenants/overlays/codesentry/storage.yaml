@@ -1,0 +1,21 @@
+# SQLite database for the app, and the downloaded model files for Ollama.
+# kind's built-in "standard" StorageClass provisions these on the node's disk.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: codesentry-data
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ollama-models
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 5Gi

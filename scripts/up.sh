@@ -50,6 +50,14 @@ kubectl -n argocd rollout status statefulset/argocd-application-controller --tim
 kubectl -n argocd rollout status deployment/argocd-server --timeout=300s
 kubectl -n argocd rollout status deployment/argocd-applicationset-controller --timeout=300s
 
+# CodeSentry tenant: its JWT signing key is generated here and stored only in
+# the cluster, never in Git. Argo CD later adopts the namespace.
+kubectl create namespace tenant-codesentry --dry-run=client -o yaml | kubectl apply -f -
+if ! kubectl -n tenant-codesentry get secret codesentry-jwt >/dev/null 2>&1; then
+  kubectl -n tenant-codesentry create secret generic codesentry-jwt \
+    --from-literal=security.jwt.secret="$(openssl rand -hex 32)"
+fi
+
 step "5/6 Handing control to Git: applying the root app"
 kubectl apply -f "$ROOT_DIR/platform/root-app.yaml"
 

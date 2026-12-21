@@ -1,0 +1,16 @@
+# Scrapes Spring Boot's Prometheus endpoint, including the custom
+# codesentry_* metrics (reviews, findings by severity, LLM latency).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: codesentry
+  labels:
+    app: codesentry
+spec:
+  selector:
+    matchLabels:
+      app: codesentry
+  endpoints:
+    - port: http
+      path: /actuator/prometheus
+      interval: 30s

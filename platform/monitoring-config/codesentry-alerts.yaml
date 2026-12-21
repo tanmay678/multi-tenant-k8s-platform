@@ -1,0 +1,42 @@
+# Alerts for the CodeSentry AI tenant. The app keeps working without the LLM
+# (static analysis only), so these are warnings, not pages.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: codesentry-alerts
+  labels:
+    app.kubernetes.io/part-of: multi-tenant-platform
+spec:
+  groups:
+    - name: codesentry
+      rules:
+        - alert: CodeSentryLLMFailing
+          expr: |
+            sum(rate(codesentry_reviews_total{namespace="tenant-codesentry", llm="failure"}[15m]))
+            /
+            sum(rate(codesentry_reviews_total{namespace="tenant-codesentry"}[15m]))
+            > 0.5
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Over half of CodeSentry reviews are falling back to static analysis only"
+            description: "The LLM is unreachable, too slow or returning unparsable output. Check the ollama pod and the model-pull job."
+
+        - alert: CodeSentryLLMSlow
+          expr: |
+            histogram_quantile(0.95, sum by (le) (rate(codesentry_llm_duration_seconds_bucket{namespace="tenant-codesentry"}[30m]))) > 150
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "CodeSentry LLM reviews are slow (p95 above 150 s)"
+            description: "Usually CPU starvation of the ollama pod. Check its CPU usage against its limit."
+
+        - alert: CodeSentryDown
+          expr: up{namespace="tenant-codesentry", service="codesentry"} == 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "CodeSentry is not responding to Prometheus scrapes"
